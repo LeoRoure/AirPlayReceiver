@@ -7,6 +7,9 @@ Mirror an iPhone screen to a Windows PC over AirPlay. [UxPlay](https://github.co
 1. Download `AirPlayReceiver-Setup-x.y.z.exe` from the [latest release](https://github.com/LeoRoure/AirPlayReceiver/releases/latest) and run it. The installer is not signed with a Windows certificate, so SmartScreen shows a warning ("More info", then "Run anyway"). The SHA-256 checksum is in `SHA256SUMS.txt`.
 2. Accept the administrator prompt: it lets the iPhone reach the receiver through the Windows firewall, from your local network only.
 3. Open the app. On the iPhone, on the same router: Control Center, Screen Mirroring, **Mon PC**.
+4. The first time, type on the iPhone the 4-digit code shown by the app. Known iPhones are not asked again.
+
+The code can be switched off in the settings; then any device on the same network can display its screen on the PC.
 
 Nothing else to install: UxPlay and GStreamer are included.
 
@@ -18,13 +21,14 @@ The **Mettre à jour** button turns blue when a new version is available.
 - 4K H.265 at 60 FPS by default, adjustable
 - Tray icon; Ctrl+Alt+A start/stop, Ctrl+Alt+R restart, Ctrl+Alt+O open; Alt+Enter full screen in the video window
 - Restarts UxPlay if it crashes, and kills it when the app closes
+- Ctrl+K command palette, dark and light themes
 
 Mirroring is one-way: the PC cannot control the iPhone.
 
 ## UxPlay command
 
 ```
-uxplay -n "Mon PC" -nh -s 3840x2160@60 -fps 60 -p -nohold -vs d3d12videosink -vsync no -h265
+uxplay -n "Mon PC" -nh -s 3840x2160@60 -fps 60 -p -nohold -vs d3d12videosink -vsync no -h265 -pin -reg <file> -key <file>
 ```
 
 Ports: TCP 7000, 7001, 7100; UDP 6000, 6001, 7011.

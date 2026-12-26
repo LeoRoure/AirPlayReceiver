@@ -32,20 +32,40 @@ pub fn check(uxplay: Option<&Path>) -> Report {
     }
 }
 
+/// Texte entre apostrophes PowerShell. Les apostrophes typographiques ferment aussi
+/// la chaîne : un chemin qui en contient ne doit pas devenir une commande.
+fn quoted(text: &str) -> String {
+    let mut out = String::from("'");
+    for c in text.chars() {
+        if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}') {
+            out.push(c);
+        }
+        out.push(c);
+    }
+    out.push('\'');
+    out
+}
+
+/// PowerShell de Windows par son chemin complet, sans recherche dans le PATH.
+fn powershell() -> String {
+    let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    format!(r"{root}\System32\WindowsPowerShell\v1.0\powershell.exe")
+}
+
 /// (un réseau est « Public », le pare-feu laisse entrer UxPlay sur tous les réseaux actifs).
 /// Compte aussi les règles créées par l'invite de Windows, sous un autre nom que la nôtre.
 fn network(uxplay: Option<&Path>) -> (bool, bool) {
-    let exe = uxplay.map_or_else(String::new, |p| p.display().to_string().replace('\'', "''"));
+    let exe = quoted(&uxplay.map_or_else(String::new, |p| p.display().to_string()));
     let script = format!(
         "$nets = @(Get-NetConnectionProfile | ForEach-Object {{ \"$($_.NetworkCategory)\" -replace 'DomainAuthenticated','Domain' }}); \
-         $rules = @(Get-NetFirewallApplicationFilter -Program '{exe}' -ErrorAction SilentlyContinue | \
+         $rules = @(Get-NetFirewallApplicationFilter -Program {exe} -ErrorAction SilentlyContinue | \
          Get-NetFirewallRule | Where-Object {{ $_.Direction -eq 'Inbound' -and $_.Enabled -eq 'True' }}); \
          $ok = $nets.Count -gt 0; foreach ($n in $nets) {{ \
          $actions = @($rules | Where-Object {{ \"$($_.Profile)\" -match \"$n|Any\" }} | ForEach-Object {{ \"$($_.Action)\" }}); \
          if ($actions -notcontains 'Allow' -or $actions -contains 'Block') {{ $ok = $false }} }}; \
          \"public=$($nets -contains 'Public') allowed=$ok\""
     );
-    let output = hidden("powershell")
+    let output = hidden(&powershell())
         .args(["-NoProfile", "-EncodedCommand", &encode(&script)])
         .output()
         .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
@@ -60,23 +80,24 @@ fn encode(script: &str) -> String {
 
 /// Ouvre un PowerShell administrateur (fenêtre UAC) qui autorise uxplay.exe sur le réseau local.
 pub fn add_firewall_rule(uxplay: &Path) -> Result<(), String> {
-    let exe = uxplay.display().to_string().replace('\'', "''");
+    let exe = quoted(&uxplay.display().to_string());
     // Si l'invite Windows a été refusée une fois, sa règle de blocage l'emporte : la désactiver.
     let script = format!(
-        "Get-NetFirewallApplicationFilter -Program '{exe}' -ErrorAction SilentlyContinue | \
+        "Get-NetFirewallApplicationFilter -Program {exe} -ErrorAction SilentlyContinue | \
          Get-NetFirewallRule | Where-Object {{ $_.Direction -eq 'Inbound' -and $_.Action -eq 'Block' }} | \
          Disable-NetFirewallRule; \
          Remove-NetFirewallRule -DisplayName '{FIREWALL_RULE}' -ErrorAction SilentlyContinue; \
-         New-NetFirewallRule -DisplayName '{FIREWALL_RULE}' -Direction Inbound -Program '{exe}' \
+         New-NetFirewallRule -DisplayName '{FIREWALL_RULE}' -Direction Inbound -Program {exe} \
          -Action Allow -Profile Private,Public -RemoteAddress LocalSubnet -Protocol Any"
     );
     // -EncodedCommand évite tout problème de guillemets à travers Start-Process.
     let encoded = encode(&script);
     let outer = format!(
-        "Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden \
-         -ArgumentList '-NoProfile','-EncodedCommand','{encoded}'"
+        "Start-Process {shell} -Verb RunAs -Wait -WindowStyle Hidden \
+         -ArgumentList '-NoProfile','-EncodedCommand','{encoded}'",
+        shell = quoted(&powershell())
     );
-    let status = hidden("powershell")
+    let status = hidden(&powershell())
         .args(["-NoProfile", "-Command", &outer])
         .status()
         .map_err(|e| e.to_string())?;
@@ -107,7 +128,13 @@ fn base64(data: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::base64;
+    use super::{base64, quoted};
+
+    #[test]
+    fn every_quote_character_is_doubled() {
+        assert_eq!(quoted("a'b"), "'a''b'");
+        assert_eq!(quoted("x\u{2019}; calc"), "'x\u{2019}\u{2019}; calc'");
+    }
 
     #[test]
     fn base64_pads_correctly() {

@@ -16,6 +16,8 @@ pub struct Config {
     pub low_latency: bool,
     pub video_sink: String,
     pub autostart: bool,
+    /// Code à l'écran pour tout iPhone pas encore enregistré.
+    pub pin: bool,
     /// Vide = recherche automatique.
     pub uxplay_path: String,
 }
@@ -32,6 +34,7 @@ impl Default for Config {
             low_latency: true,
             video_sink: "d3d12videosink".into(),
             autostart: true,
+            pin: true,
             uxplay_path: String::new(),
         }
     }
@@ -90,6 +93,16 @@ impl Config {
         args
     }
 
+    /// Code d'accès : les iPhone acceptés sont mémorisés dans `dir`.
+    /// « -reg » doit suivre « -pin », sinon UxPlay le lirait comme le code.
+    pub fn pin_args(&self, dir: &Path) -> Vec<String> {
+        if !self.pin {
+            return Vec::new();
+        }
+        let file = |name: &str| dir.join(name).display().to_string();
+        vec!["-pin".into(), "-reg".into(), file("iphones.register"), "-key".into(), file("uxplay.pem")]
+    }
+
     pub fn load(path: &Path) -> Self {
         std::fs::read_to_string(path)
             .ok()
@@ -110,17 +123,22 @@ impl Config {
     pub fn find_uxplay(&self) -> Option<PathBuf> {
         let manual = self.uxplay_path.trim().trim_matches('"');
         if !manual.is_empty() {
-            return Some(PathBuf::from(manual)).filter(|p| p.is_file());
+            // Uniquement UxPlay : ce réglage ne doit pas pouvoir lancer un autre programme.
+            let named_uxplay = |p: &PathBuf| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("uxplay.exe"));
+            return Some(PathBuf::from(manual)).filter(|p| named_uxplay(p) && p.is_file());
         }
         let bundled = std::env::current_exe()
             .ok()
             .and_then(|exe| Some(exe.parent()?.join("uxplay").join("bin").join("uxplay.exe")));
+        // C:\msys64 est modifiable par tous les comptes du PC : en développement seulement.
+        let msys: &[&str] = if cfg!(debug_assertions) {
+            &[r"C:\msys64\ucrt64\bin\uxplay.exe", r"C:\msys64\mingw64\bin\uxplay.exe"]
+        } else {
+            &[]
+        };
         bundled
             .into_iter()
-            .chain([
-                PathBuf::from(r"C:\msys64\ucrt64\bin\uxplay.exe"),
-                PathBuf::from(r"C:\msys64\mingw64\bin\uxplay.exe"),
-            ])
+            .chain(msys.iter().map(PathBuf::from))
             .find(|p| p.is_file())
     }
 }
@@ -144,6 +162,15 @@ mod tests {
         let c = Config { fullscreen: true, audio: false, h265: true, ..Config::default() };
         let line = c.uxplay_args().join(" ");
         assert!(line.contains("-fs") && line.contains("-h265") && line.contains("-as 0"));
+    }
+
+    #[test]
+    fn a_pin_is_asked_by_default_and_never_fixed() {
+        let args = Config::default().pin_args(Path::new("d"));
+        assert_eq!(&args[..2], ["-pin", "-reg"]);
+        assert!(Config { pin: false, ..Config::default() }.pin_args(Path::new("d")).is_empty());
+        // Un réglage enregistré avant cette option reste protégé.
+        assert!(serde_json::from_str::<Config>("{}").unwrap().pin);
     }
 
     #[test]

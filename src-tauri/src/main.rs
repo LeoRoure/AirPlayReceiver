@@ -18,6 +18,8 @@ struct App {
     airplay: Airplay,
     config: Mutex<Config>,
     config_path: PathBuf,
+    /// iPhone déjà autorisés.
+    data_dir: PathBuf,
 }
 
 impl App {
@@ -28,7 +30,12 @@ impl App {
     fn start(&self) -> Result<(), String> {
         let config = self.config();
         let result = match config.find_uxplay() {
-            Some(program) => self.airplay.start(Launch { program, args: config.uxplay_args() }),
+            Some(program) => {
+                let mut args = config.uxplay_args();
+                args.extend(config.pin_args(&self.data_dir));
+                let _ = std::fs::create_dir_all(&self.data_dir);
+                self.airplay.start(Launch { program, args })
+            }
             None => Err("Installation incomplète : réinstallez AirPlay Receiver.".into()),
         };
         if let Err(error) = &result {
@@ -121,6 +128,7 @@ fn state_label(state: State) -> &'static str {
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let config_path = app.path().app_config_dir()?.join("config.json");
     let config = Config::load(&config_path);
+    let data_dir = app.path().app_local_data_dir()?;
 
     let toggle = MenuItem::with_id(app, "toggle", "Démarrer / arrêter", true, None::<&str>)?;
     let show = MenuItem::with_id(app, "show", "Ouvrir", true, None::<&str>)?;
@@ -161,12 +169,16 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 let label = state_label(status.state);
                 let _ = tray.set_tooltip(Some(format!("AirPlay Receiver : {label}")));
             }
+            // Sans la fenêtre, le code resterait invisible.
+            if status.pin.is_some() {
+                show_window(&handle);
+            }
             let _ = handle.emit("status", status);
         }
     });
 
     let autostart = config.autostart;
-    app.manage(App { airplay, config: Mutex::new(config), config_path });
+    app.manage(App { airplay, config: Mutex::new(config), config_path, data_dir });
 
     // Ctrl+Alt+A : démarrer/arrêter. Ctrl+Alt+R : relancer. Ctrl+Alt+O : ouvrir.
     let keys = [Code::KeyA, Code::KeyR, Code::KeyO];

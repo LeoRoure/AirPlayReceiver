@@ -9,12 +9,13 @@
       {
         "label": "main",
         "title": "AirPlay Receiver",
-        "width": 440,
-        "height": 760,
-        "minWidth": 380,
+        "width": 560,
+        "height": 700,
+        "minWidth": 420,
         "minHeight": 560,
+        "maximizable": false,
         "theme": "Dark",
-        "backgroundColor": "#0f1115"
+        "backgroundColor": "#0f1013"
       }
     ],
     "security": { "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost" }

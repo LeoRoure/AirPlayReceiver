@@ -1,69 +1,126 @@
 <!doctype html>
-<html lang="fr">
+<html lang="fr" data-mode="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0f1013">
   <title>AirPlay Receiver</title>
   <link rel="stylesheet" href="style.css">
+  <script src="theme.js"></script>
 </head>
-<body>
-  <div class="topbar"><span id="version"></span><button id="update" type="button" title="Rechercher une mise à jour">Mettre à jour</button></div>
-  <header class="card status" id="status" data-state="stopped">
-    <span class="dot"></span>
-    <div>
-      <h1 id="state">Arrêté</h1>
-      <p id="detail">Le récepteur est éteint.</p>
-    </div>
-    <button id="toggle" class="primary">Démarrer</button>
+<body data-state="stopped">
+  <header>
+    <button type="button" class="brand" data-view="home" aria-current="page">
+      <img src="logo.png" alt="" width="28" height="28"><span translate="no">AirPlay Receiver</span>
+    </button>
+    <button id="update" type="button" title="Rechercher une mise à jour">Mettre à jour</button>
+    <button type="button" class="quiet icon" data-view="journal" title="Journal" aria-label="Journal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
+    <button type="button" class="quiet icon" data-view="settings" title="Réglages" aria-label="Réglages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10 M18 7h2 M4 17h2 M10 17h10 M16 5v4 M8 15v4"/></svg></button>
   </header>
 
-  <section class="card warnings" id="warnings" hidden>
+  <p class="notice" id="notice" role="alert"></p>
+
+  <section class="warnings" id="warnings" aria-label="À corriger" hidden>
     <ul id="warning-list"></ul>
-    <button id="firewall" hidden>Autoriser dans le pare-feu</button>
+    <button id="firewall" type="button" class="secondary" hidden>Autoriser dans le pare-feu</button>
   </section>
 
-  <form class="card" id="settings">
-    <label>Nom sur l'iPhone<input name="name" maxlength="50" required></label>
-    <div class="row">
-      <label>Résolution
-        <select name="resolution">
-          <option value="1280x720">720p</option>
-          <option value="1920x1080">1080p</option>
-          <option value="2560x1440">1440p</option>
-          <option value="3840x2160">4K</option>
-        </select>
-      </label>
-      <label>FPS
-        <select name="fps">
-          <option value="30">30</option>
-          <option value="60">60</option>
-        </select>
-      </label>
+  <main id="home">
+    <section class="stage">
+      <i class="obj" aria-hidden="true"></i>
+      <h1 id="state" role="status">Arrêté</h1>
+      <p id="detail"></p>
+
+      <div class="ticket" id="pin" role="alert" hidden>
+        <p>Code à taper sur l’iPhone</p>
+        <div class="cells" id="pin-code"></div>
+      </div>
+
+      <button id="toggle" type="button" class="primary">Démarrer</button>
+
+      <div class="quality">
+        <label>Résolution
+          <select name="resolution" form="settings">
+            <option value="1280x720">720p</option>
+            <option value="1920x1080">1080p</option>
+            <option value="2560x1440">1440p</option>
+            <option value="3840x2160">4K</option>
+          </select>
+        </label>
+        <label>Images par seconde
+          <select name="fps" form="settings">
+            <option value="30">30</option>
+            <option value="60">60</option>
+          </select>
+        </label>
+      </div>
+
+      <button type="button" class="quiet" id="rename" title="Renommer">
+        <span>Visible sous « <strong id="airplay-name"></strong> »</span><span id="airplay-meta"></span>
+      </button>
+    </section>
+  </main>
+
+  <main id="settings-view" hidden>
+    <div class="view-head"><button type="button" class="quiet back" data-view="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5 M11 6l-6 6 6 6"/></svg>Retour</button><h2>Réglages</h2></div>
+    <form id="settings" class="list" autocomplete="off">
+      <label class="setting">Nom sur l’iPhone<input name="name" maxlength="50" required></label>
+      <label class="setting switch">Demander un code à un nouvel iPhone<input type="checkbox" role="switch" name="pin"></label>
+      <label class="setting switch">Son<input type="checkbox" role="switch" name="audio"></label>
+      <label class="setting switch">Plein écran<input type="checkbox" role="switch" name="fullscreen"></label>
+      <label class="setting switch">Latence minimale<input type="checkbox" role="switch" name="low_latency"></label>
+      <label class="setting switch">Démarrer à l’ouverture<input type="checkbox" role="switch" name="autostart"></label>
+      <details>
+        <summary class="setting">Avancé</summary>
+        <label class="setting switch">H.265 (nécessaire pour la 4K)<input type="checkbox" role="switch" name="h265"></label>
+        <label class="setting">Sortie vidéo
+          <select name="video_sink">
+              <option value="d3d12videosink">Direct3D 12</option>
+              <option value="d3d11videosink">Direct3D 11</option>
+              <option value="autovideosink">Automatique</option>
+            </select>
+        </label>
+        <label class="setting">Chemin de uxplay.exe<input name="uxplay_path" placeholder="Recherche automatique…" spellcheck="false"></label>
+      </details>
+    </form>
+
+    <div class="list">
+      <fieldset class="setting">
+        <legend>Apparence</legend>
+        <div class="choices">
+          <label><input type="radio" name="mode" value="system">Système</label>
+          <label><input type="radio" name="mode" value="light">Clair</label>
+          <label><input type="radio" name="mode" value="dark">Sombre</label>
+        </div>
+      </fieldset>
+      <div class="setting">Raccourcis
+        <ul class="shortcuts">
+        <li><span class="keys"><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>A</kbd></span> Démarrer ou arrêter</li>
+        <li><span class="keys"><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>R</kbd></span> Redémarrer</li>
+        <li><span class="keys"><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>O</kbd></span> Ouvrir</li>
+        <li><span class="keys"><kbd>Alt</kbd><kbd>Entrée</kbd></span> Plein écran, dans la vidéo</li>
+      </ul>
+      </div>
+      <div class="setting">Version<span id="version"></span></div>
     </div>
-    <label>Sortie vidéo
-      <select name="video_sink">
-        <option value="d3d12videosink">Direct3D 12</option>
-        <option value="d3d11videosink">Direct3D 11</option>
-        <option value="autovideosink">Automatique</option>
-      </select>
-    </label>
-    <label class="check"><input type="checkbox" name="low_latency">Latence minimale</label>
-    <label class="check"><input type="checkbox" name="audio">Son</label>
-    <label class="check"><input type="checkbox" name="fullscreen">Plein écran</label>
-    <label class="check"><input type="checkbox" name="h265">H.265 (nécessaire pour la 4K)</label>
-    <label class="check"><input type="checkbox" name="autostart">Démarrer le récepteur à l'ouverture</label>
-    <label>Chemin de uxplay.exe<input name="uxplay_path" placeholder="Recherche automatique" spellcheck="false"></label>
-    <button type="submit" class="primary">Enregistrer</button>
-    <p class="note" id="saved" role="status"></p>
-  </form>
+  </main>
 
-  <details class="card">
-    <summary>Journal</summary>
-    <pre id="logs"></pre>
-    <button id="copy" type="button">Copier le journal</button>
-  </details>
+  <main id="journal" hidden>
+    <div class="view-head"><button type="button" class="quiet back" data-view="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5 M11 6l-6 6 6 6"/></svg>Retour</button><h2>Journal</h2><button id="copy" type="button" class="quiet">Copier</button></div>
+    <pre class="list" id="logs" tabindex="0" translate="no" aria-label="Journal de UxPlay"></pre>
+  </main>
 
-  <p class="note">Ctrl+Alt+A démarrer ou arrêter · Ctrl+Alt+R relancer · Ctrl+Alt+O ouvrir<br>Dans la fenêtre vidéo : Alt+Entrée pour le plein écran</p>
+  <div class="savebar" id="savebar" hidden>
+    <p id="saved" role="status"></p>
+    <button type="submit" id="submit" form="settings" class="primary">Enregistrer</button>
+  </div>
+
+  <dialog id="palette" aria-label="Actions">
+    <input id="palette-input" placeholder="Chercher une action…" autocomplete="off" spellcheck="false"
+      role="combobox" aria-expanded="true" aria-controls="palette-list">
+    <ul id="palette-list" role="listbox"></ul>
+  </dialog>
+
   <script src="main.js"></script>
 </body>
 </html>

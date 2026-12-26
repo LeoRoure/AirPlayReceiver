@@ -7,20 +7,62 @@ const logs = [];
 let current = "stopped";
 
 const LABELS = {
-  stopped: ["Arrêté", "Le récepteur est éteint."],
+  stopped: ["Arrêté", "Démarrez le récepteur, puis choisissez-le sur l’iPhone."],
   starting: ["Démarrage…", "Lancement de UxPlay."],
-  waiting: ["En attente", "Sur l'iPhone : Centre de contrôle → Recopie de l'écran."],
+  waiting: ["En attente", "Sur l’iPhone : Centre de contrôle, puis Recopie de l’écran."],
   connected: ["Connecté", "Recopie en cours."],
   error: ["Erreur", "Voir le journal."],
 };
+const isOff = () => ["stopped", "error"].includes(current);
 
-function showStatus({ state, device, message }) {
+/* Trois vues : l'accueil, et le journal ou les réglages avec un retour (ou Échap). */
+const VIEWS = { home: "home", journal: "journal", settings: "settings-view" };
+function show(view) {
+  for (const [name, id] of Object.entries(VIEWS)) $(id).hidden = name !== view;
+  for (const button of document.querySelectorAll("header [data-view]")) {
+    if (button.dataset.view === view) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
+  if (view === "journal") renderLogs();
+}
+for (const button of document.querySelectorAll("[data-view]")) {
+  button.addEventListener("click", () => show(button.dataset.view));
+}
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !$("palette").open) show("home");
+});
+
+/* Durée de la session, comptée seulement si la connexion a eu lieu sous nos yeux. */
+let since = null;
+let clock = null;
+function sessionClock() {
+  const seconds = Math.floor((Date.now() - since) / 1000);
+  const two = (n) => String(n).padStart(2, "0");
+  $("airplay-meta").textContent = ` · ${two(Math.floor(seconds / 60))}:${two(seconds % 60)}`;
+}
+
+function showStatus({ state, device, message, pin }) {
+  const connecting = state === "connected" && current !== "connected";
   current = state;
   const [title, detail] = LABELS[state];
-  $("status").dataset.state = state;
+  document.body.dataset.state = state;
   $("state").textContent = title;
-  $("detail").textContent = message ?? device ?? detail;
-  $("toggle").textContent = ["stopped", "error"].includes(state) ? "Démarrer" : "Arrêter";
+  $("detail").textContent = message ?? (state === "connected" && device ? `Recopie de ${device}.` : detail);
+  $("toggle").textContent = isOff() ? "Démarrer" : "Arrêter";
+  $("toggle").classList.toggle("primary", isOff());
+
+  $("pin").hidden = !pin;
+  $("pin-code").replaceChildren(...[...(pin ?? "")].map((digit) => Object.assign(document.createElement("span"), { textContent: digit })));
+  if (pin) show("home");
+
+  if (connecting) {
+    since = Date.now();
+    clock = setInterval(sessionClock, 1000);
+    sessionClock();
+  } else if (state !== "connected") {
+    clearInterval(clock);
+    $("airplay-meta").textContent = "";
+  }
 }
 
 let pending = false;
@@ -36,12 +78,18 @@ function renderLogs() {
   });
 }
 
+/* Réglages. Certains champs sont hors du <form>, rattachés par l'attribut « form ». */
+let saved = null;
+
 async function checkSystem() {
   const report = await invoke("check_system");
   const warnings = [];
   if (!report.uxplay) warnings.push("Installation incomplète : réinstallez AirPlay Receiver.");
   if (report.uxplay && !report.firewall) {
-    warnings.push("Le pare-feu n'autorise pas UxPlay sur ce réseau.");
+    warnings.push("Le pare-feu n’autorise pas UxPlay sur ce réseau.");
+  }
+  if (report.public_network && saved && !saved.pin) {
+    warnings.push("Réseau public sans code : tout appareil de ce réseau peut afficher son écran ici.");
   }
   $("warning-list").replaceChildren(
     ...warnings.map((text) => Object.assign(document.createElement("li"), { textContent: text })),
@@ -51,11 +99,13 @@ async function checkSystem() {
 }
 
 function fillForm(config) {
+  saved = config;
   for (const field of form.elements) {
     if (!field.name) continue;
     if (field.type === "checkbox") field.checked = config[field.name];
     else field.value = config[field.name];
   }
+  $("airplay-name").textContent = config.name;
 }
 
 function readForm() {
@@ -68,21 +118,47 @@ function readForm() {
   return config;
 }
 
+let hideSaveBar = null;
+function saveBar(message, canSave) {
+  clearTimeout(hideSaveBar);
+  $("savebar").hidden = false;
+  $("saved").textContent = message;
+  $("submit").hidden = !canSave;
+}
+
+function markDirty(event) {
+  if (event.target.form !== form) return;
+  saveBar(isOff() ? "Modifications non enregistrées." : "Le récepteur redémarrera.", true);
+}
+document.addEventListener("input", markDirty);
+document.addEventListener("change", markDirty);
+
+// Un champ refusé dans une vue cachée : l'ouvrir pour que le message soit visible.
+form.addEventListener("invalid", () => show("settings"), true);
+
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
+  const config = readForm();
   try {
-    await invoke("save_config", { config: readForm() });
-    $("saved").textContent = "Enregistré.";
+    await invoke("save_config", { config });
+    saved = config;
+    $("airplay-name").textContent = config.name;
+    saveBar("Enregistré.", false);
+    hideSaveBar = setTimeout(() => ($("savebar").hidden = true), 2000);
     checkSystem();
   } catch (error) {
-    $("saved").textContent = error;
+    saveBar(String(error), true);
   }
 });
-form.addEventListener("input", () => ($("saved").textContent = ""));
 
-$("toggle").addEventListener("click", () => {
-  const command = ["stopped", "error"].includes(current) ? "start_server" : "stop_server";
-  invoke(command).catch(() => {}); // l'erreur arrive par l'événement « status »
+function toggle() {
+  invoke(isOff() ? "start_server" : "stop_server").catch(() => {}); // l'erreur arrive par « status »
+}
+$("toggle").addEventListener("click", toggle);
+
+$("rename").addEventListener("click", () => {
+  show("settings");
+  form.elements.name.select();
 });
 
 $("firewall").addEventListener("click", async () => {
@@ -90,15 +166,31 @@ $("firewall").addEventListener("click", async () => {
     await invoke("add_firewall_rule");
     await checkSystem();
   } catch (error) {
-    $("saved").textContent = error;
+    $("notice").textContent = error;
   }
 });
 
-$("copy").addEventListener("click", async () => {
+async function copyLogs() {
   await navigator.clipboard.writeText(logs.join("\n"));
   $("copy").textContent = "Copié";
-  setTimeout(() => ($("copy").textContent = "Copier le journal"), 1500);
-});
+  setTimeout(() => ($("copy").textContent = "Copier"), 1500);
+}
+$("copy").addEventListener("click", copyLogs);
+
+/* Apparence : sombre par défaut, choix gardé sur ce PC. La barre de titre suit. */
+function applyMode(mode) {
+  document.documentElement.dataset.mode = mode;
+  document.querySelector(`input[name="mode"][value="${mode}"]`).checked = true;
+  window.__TAURI__.window?.getCurrentWindow().setTheme(mode === "system" ? null : mode).catch(() => {});
+}
+function setMode(mode) {
+  localStorage.setItem("theme", mode);
+  applyMode(mode);
+}
+for (const radio of document.querySelectorAll('input[name="mode"]')) {
+  radio.addEventListener("change", () => setMode(radio.value));
+}
+applyMode(document.documentElement.dataset.mode);
 
 /* Mise à jour : vérifiée au lancement, puis toutes les six heures. */
 const updateButton = $("update");
@@ -115,6 +207,7 @@ async function checkUpdate() {
 
 updateButton.addEventListener("click", async () => {
   updateButton.disabled = true;
+  $("notice").textContent = "";
   try {
     if (update.available) {
       updateButton.textContent = "Téléchargement…";
@@ -124,16 +217,101 @@ updateButton.addEventListener("click", async () => {
       if (!update.available) updateButton.textContent = "À jour";
     }
   } catch (error) {
-    $("saved").textContent = error;
+    $("notice").textContent = error;
   }
   updateButton.disabled = false;
   setTimeout(() => (updateButton.textContent = "Mettre à jour"), 2000);
 });
 
-// Sans réseau, le bouton reste foncé ; un clic réessaie.
+// Sans réseau, le bouton reste neutre ; un clic réessaie.
 const silentCheck = () => checkUpdate().catch(() => {});
 silentCheck();
 setInterval(silentCheck, 6 * 3600 * 1000);
+
+/* Palette Ctrl+K. */
+const palette = $("palette");
+const input = $("palette-input");
+let matches = [];
+let selected = 0;
+
+function setAndSave(name, value) {
+  form.elements[name].value = value;
+  form.requestSubmit();
+}
+
+function commands() {
+  return [
+    [isOff() ? "Démarrer le récepteur" : "Arrêter le récepteur", toggle],
+    ["Redémarrer le récepteur", () => invoke("start_server").catch(() => {})],
+    ["Ouvrir les réglages", () => show("settings")],
+    ["Voir le journal", () => show("journal")],
+    ["Copier le journal", copyLogs],
+    ["Résolution 1080p", () => setAndSave("resolution", "1920x1080")],
+    ["Résolution 4K", () => setAndSave("resolution", "3840x2160")],
+    ["30 images par seconde", () => setAndSave("fps", "30")],
+    ["60 images par seconde", () => setAndSave("fps", "60")],
+    ["Thème clair", () => setMode("light")],
+    ["Thème sombre", () => setMode("dark")],
+    ["Mettre à jour", () => updateButton.click()],
+  ];
+}
+
+const plain = (text) => text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+
+function renderPalette() {
+  const query = plain(input.value.trim());
+  matches = commands().filter(([label]) => plain(label).includes(query));
+  selected = Math.min(selected, Math.max(matches.length - 1, 0));
+  $("palette-list").replaceChildren(
+    ...matches.map(([label], i) => {
+      const item = Object.assign(document.createElement("li"), { id: `command-${i}`, textContent: label });
+      item.setAttribute("role", "option");
+      item.setAttribute("aria-selected", i === selected);
+      item.addEventListener("click", () => run(i));
+      return item;
+    }),
+  );
+  input.setAttribute("aria-activedescendant", matches.length ? `command-${selected}` : "");
+  $(`command-${selected}`)?.scrollIntoView({ block: "nearest" });
+}
+
+function run(index) {
+  const command = matches[index];
+  palette.close();
+  command?.[1]();
+}
+
+function openPalette() {
+  if (palette.open) return palette.close();
+  input.value = "";
+  selected = 0;
+  renderPalette();
+  palette.showModal();
+  input.focus();
+}
+
+input.addEventListener("input", () => {
+  selected = 0;
+  renderPalette();
+});
+input.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") run(selected);
+  else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    const step = event.key === "ArrowDown" ? 1 : -1;
+    selected = (selected + step + matches.length) % (matches.length || 1);
+    renderPalette();
+  } else return;
+  event.preventDefault();
+});
+palette.addEventListener("click", (event) => {
+  if (event.target === palette) palette.close();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.ctrlKey && !event.altKey && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    openPalette();
+  }
+});
 
 (async () => {
   await listen("status", ({ payload }) => showStatus(payload));

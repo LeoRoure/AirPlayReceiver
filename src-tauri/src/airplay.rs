@@ -29,6 +29,8 @@ pub struct Status {
     pub state: State,
     pub device: Option<String>,
     pub message: Option<String>,
+    /// Code à taper sur un iPhone pas encore enregistré.
+    pub pin: Option<String>,
 }
 
 pub enum Update {
@@ -50,7 +52,13 @@ impl Tracker {
     fn feed(&mut self, line: &str) {
         let has = |needle: &str| line.contains(needle);
 
-        if has("Initialized server socket") {
+        if let Some((_, rest)) = line.split_once("CLIENT MUST NOW ENTER PIN = \"") {
+            // Seulement des chiffres : la ligne vient d'un programme qui parle au réseau.
+            let code: String = rest.chars().take_while(char::is_ascii_digit).take(8).collect();
+            self.status.pin = (!code.is_empty()).then_some(code);
+        } else if has("registered new client") {
+            self.status.pin = None;
+        } else if has("Initialized server socket") {
             self.ready = true;
             self.set(State::Waiting);
         } else if let Some((_, rest)) = line.split_once("connection request from ") {
@@ -59,6 +67,7 @@ impl Tracker {
         } else if has("Accepted IPv4 client") || has("Accepted IPv6 client") {
             self.sockets += 1;
         } else if has("Begin streaming to GStreamer") || has("raop_rtp_mirror starting mirroring") {
+            self.status.pin = None;
             self.set(State::Connected);
         } else if has("Connection closed on socket") {
             self.sockets = self.sockets.saturating_sub(1);
@@ -236,6 +245,7 @@ impl Airplay {
                 state: State::Error,
                 device: None,
                 message: Some(message.to_string()),
+                pin: None,
             };
             inner.tracker.status.clone()
         };
@@ -344,6 +354,7 @@ impl Airplay {
                 state: if restart { State::Starting } else { State::Error },
                 device: None,
                 message: Some(message),
+                pin: None,
             };
             (inner.tracker.status.clone(), restart)
         };
@@ -459,6 +470,15 @@ mod tests {
         assert_ne!(t.status.state, State::Error);
         feed(&mut t, &["*** ERROR: Error initialising socket 10048"]);
         assert_eq!(t.status.state, State::Error);
+    }
+
+    #[test]
+    fn shows_the_pin_until_the_iphone_is_registered() {
+        let mut t = Tracker::default();
+        feed(&mut t, &["*** CLIENT MUST NOW ENTER PIN = \"0427\" AS AIRPLAY PASSWORD"]);
+        assert_eq!(t.status.pin.as_deref(), Some("0427"));
+        feed(&mut t, &["registered new client: iPhone DeviceID = AA:BB PK = "]);
+        assert_eq!(t.status.pin, None);
     }
 
     #[cfg(windows)]

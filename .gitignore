@@ -3,3 +3,4 @@ src-tauri/gen/
 /dist/
 *.key
 *.key.pub
+src-tauri/uxplay-bundle/

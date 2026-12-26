@@ -58,7 +58,7 @@ fn encode(script: &str) -> String {
     base64(&script.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>())
 }
 
-/// Ouvre un PowerShell administrateur (fenêtre UAC) qui autorise uxplay.exe sur les réseaux privés.
+/// Ouvre un PowerShell administrateur (fenêtre UAC) qui autorise uxplay.exe sur le réseau local.
 pub fn add_firewall_rule(uxplay: &Path) -> Result<(), String> {
     let exe = uxplay.display().to_string().replace('\'', "''");
     // Si l'invite Windows a été refusée une fois, sa règle de blocage l'emporte : la désactiver.
@@ -68,7 +68,7 @@ pub fn add_firewall_rule(uxplay: &Path) -> Result<(), String> {
          Disable-NetFirewallRule; \
          Remove-NetFirewallRule -DisplayName '{FIREWALL_RULE}' -ErrorAction SilentlyContinue; \
          New-NetFirewallRule -DisplayName '{FIREWALL_RULE}' -Direction Inbound -Program '{exe}' \
-         -Action Allow -Profile Private -Protocol Any"
+         -Action Allow -Profile Private,Public -RemoteAddress LocalSubnet -Protocol Any"
     );
     // -EncodedCommand évite tout problème de guillemets à travers Start-Process.
     let encoded = encode(&script);

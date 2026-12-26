@@ -28,6 +28,11 @@ $published = @(& $gh release list --repo $repo --limit 100 --json tagName --jq '
 if ($LASTEXITCODE -ne 0) { throw 'GitHub inaccessible : lancez gh auth login' }
 if ($published -contains $tag) { throw "La version $version existe déjà : augmentez-la dans Cargo.toml" }
 
+# UxPlay et GStreamer livrés dans l'installeur (MSYS2 requis sur le PC qui publie seulement).
+$env:MSYSTEM = 'UCRT64'
+$env:CHERE_INVOKING = '1'
+Invoke-Checked C:\msys64\usr\bin\bash.exe @('-lc', 'scripts/bundle-uxplay.sh')
+
 # Aucun chemin de ce PC (nom d'utilisateur compris) ne doit rester dans l'exécutable.
 $flags = @(
     '-C', 'target-feature=+crt-static',
@@ -40,7 +45,7 @@ $env:CARGO_ENCODED_RUSTFLAGS = $flags -join [char]0x1f
 $env:TAURI_SIGNING_PRIVATE_KEY = Get-Content -Raw $key
 $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = ''
 try {
-    Invoke-Checked cargo @('tauri', 'build', '--ci')
+    Invoke-Checked cargo @('tauri', 'build', '--ci', '--config', 'tauri.bundle.conf.json')
 }
 finally {
     Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY, Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD, Env:CARGO_ENCODED_RUSTFLAGS -ErrorAction SilentlyContinue
@@ -68,7 +73,7 @@ $hash = (Get-FileHash "dist\$name" -Algorithm SHA256).Hash.ToLower()
 [IO.File]::WriteAllText("$root\dist\SHA256SUMS.txt", "$hash  $name`n")
 
 Invoke-Checked git @('push', 'origin', 'main')
-Invoke-Checked $gh @('release', 'create', $tag, "dist\$name", 'dist\latest.json', 'dist\SHA256SUMS.txt',
+Invoke-Checked $gh @('release', 'create', $tag, "dist\$name", 'dist\latest.json', 'dist\SHA256SUMS.txt', 'dist\uxplay-source.tar.gz',
     '--repo', $repo, '--target', 'main', '--title', "AirPlay Receiver $version", '--notes', $Notes)
 
 $json = & $gh release list --repo $repo --limit 100 --json 'tagName,createdAt'

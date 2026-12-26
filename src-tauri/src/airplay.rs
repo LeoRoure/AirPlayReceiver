@@ -136,6 +136,28 @@ pub struct Launch {
 }
 
 impl Launch {
+    /// Version livrée avec l'application (dossier `uxplay`) : n'utiliser que ses propres plugins.
+    fn isolate_gstreamer(&self, command: &mut Command) {
+        let Some(root) = self.program.parent().and_then(Path::parent) else {
+            return;
+        };
+        if !root.ends_with("uxplay") {
+            return;
+        }
+        command
+            .env("GST_PLUGIN_SYSTEM_PATH_1_0", root.join("lib").join("gstreamer-1.0"))
+            .env_remove("GST_PLUGIN_PATH_1_0")
+            .env_remove("GST_PLUGIN_PATH")
+            .env(
+                "GST_PLUGIN_SCANNER_1_0",
+                root.join(r"libexec\gstreamer-1.0\gst-plugin-scanner.exe"),
+            );
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            let registry = Path::new(&local).join(r"fr.airplayreceiver.desktop\gstreamer.bin");
+            command.env("GST_REGISTRY_1_0", registry);
+        }
+    }
+
     fn command(&self) -> Command {
         let mut command = Command::new(&self.program);
         command
@@ -143,6 +165,7 @@ impl Launch {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        self.isolate_gstreamer(&mut command);
         // Les DLL et plugins GStreamer sont à côté de uxplay.exe.
         if let Some(dir) = self.program.parent().filter(|d| d.is_dir()) {
             let old = std::env::var_os("PATH").unwrap_or_default();

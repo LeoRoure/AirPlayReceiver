@@ -5,12 +5,10 @@ Mirror an iPhone screen to a Windows PC over AirPlay. [UxPlay](https://github.co
 ## Install
 
 1. Download `AirPlayReceiver-Setup-x.y.z.exe` from the [latest release](https://github.com/LeoRoure/AirPlayReceiver/releases/latest) and run it. The installer is not signed with a Windows certificate, so SmartScreen shows a warning ("More info", then "Run anyway"). The SHA-256 checksum is in `SHA256SUMS.txt`.
-2. UxPlay is **not** included. Build it once with [`scripts/build-uxplay.ps1`](scripts/build-uxplay.ps1) (installs MSYS2 and GStreamer, large download):
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File scripts\build-uxplay.ps1
-   ```
-3. Open the app. If it warns about the firewall, set your network to **Private** and click the button.
-4. On the iPhone, on the same router: Control Center, Screen Mirroring, **Mon PC**.
+2. Accept the administrator prompt: it lets the iPhone reach the receiver through the Windows firewall, from your local network only.
+3. Open the app. On the iPhone, on the same router: Control Center, Screen Mirroring, **Mon PC**.
+
+Nothing else to install: UxPlay and GStreamer are included.
 
 The **Mettre à jour** button turns blue when a new version is available.
 
@@ -37,6 +35,8 @@ Ports: TCP 7000, 7001, 7100; UDP 6000, 6001, 7011.
 cargo test --manifest-path src-tauri\Cargo.toml
 ```
 
+To build the bundled UxPlay (once, on the PC that publishes): `scripts\build-uxplay.ps1`, which installs MSYS2 and GStreamer. `release.ps1` then packs them into the installer.
+
 Publishing a version (first bump `version` in `src-tauri/Cargo.toml`, then commit):
 
 ```powershell
@@ -45,4 +45,6 @@ powershell -File scripts\release.ps1 -Notes "What changed"
 
 The update signing key lives in `%USERPROFILE%\.airplayreceiver`. Back it up: without it, installed copies can no longer be updated.
 
-UxPlay is licensed under GPL v3 and is not distributed here.
+## Licences
+
+The installer includes [UxPlay](https://github.com/FDH2/UxPlay) (GPL v3) and, from MSYS2, GStreamer, FFmpeg and their libraries. Their licences and source links are installed in `uxplay\licenses`; the UxPlay source is attached to each release.

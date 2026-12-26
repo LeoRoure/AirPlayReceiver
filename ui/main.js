@@ -39,10 +39,9 @@ function renderLogs() {
 async function checkSystem() {
   const report = await invoke("check_system");
   const warnings = [];
-  if (!report.uxplay) warnings.push("uxplay.exe introuvable : lancer scripts\\build-uxplay.ps1.");
+  if (!report.uxplay) warnings.push("Installation incomplète : réinstallez AirPlay Receiver.");
   if (report.uxplay && !report.firewall) {
     warnings.push("Le pare-feu n'autorise pas UxPlay sur ce réseau.");
-    if (report.public_network) warnings.push("Réseau classé « Public » : le passer en « Privé » avant d'autoriser.");
   }
   $("warning-list").replaceChildren(
     ...warnings.map((text) => Object.assign(document.createElement("li"), { textContent: text })),

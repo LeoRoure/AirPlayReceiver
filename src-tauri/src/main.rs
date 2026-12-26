@@ -29,7 +29,7 @@ impl App {
         let config = self.config();
         let result = match config.find_uxplay() {
             Some(program) => self.airplay.start(Launch { program, args: config.uxplay_args() }),
-            None => Err("uxplay.exe introuvable. Lancer scripts\\build-uxplay.ps1 ou indiquer son chemin.".into()),
+            None => Err("Installation incomplète : réinstallez AirPlay Receiver.".into()),
         };
         if let Err(error) = &result {
             self.airplay.fail(error);

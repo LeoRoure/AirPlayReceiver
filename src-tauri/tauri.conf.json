@@ -1,0 +1,39 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "AirPlay Receiver",
+  "identifier": "fr.airplayreceiver.desktop",
+  "build": { "frontendDist": "../ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "AirPlay Receiver",
+        "width": 440,
+        "height": 760,
+        "minWidth": 380,
+        "minHeight": 560,
+        "theme": "Dark",
+        "backgroundColor": "#0f1115"
+      }
+    ],
+    "security": { "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost" }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "Léo Roure",
+    "copyright": "© 2026 Léo Roure",
+    "shortDescription": "Récepteur AirPlay pour Windows",
+    "createUpdaterArtifacts": true,
+    "icon": ["icons/icon.ico", "icons/icon.png"],
+    "windows": { "nsis": { "installMode": "currentUser", "languages": ["French", "English"] } }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IERCQjJFMjlFODE3QjEwMTkKUldRWkVIdUJudUt5MjZJMTBibEFBL1VlWWk3QjBIbDduUXo5YXBtN0JsS3d0U2krMi9ndCsrc2sK",
+      "endpoints": ["https://github.com/LeoRoure/AirPlayReceiver/releases/latest/download/latest.json"],
+      "windows": { "installMode": "passive" }
+    }
+  }
+}

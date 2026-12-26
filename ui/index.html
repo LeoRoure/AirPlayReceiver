@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AirPlay Receiver</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="topbar"><span id="version"></span><button id="update" type="button" title="Rechercher une mise à jour">Mettre à jour</button></div>
+  <header class="card status" id="status" data-state="stopped">
+    <span class="dot"></span>
+    <div>
+      <h1 id="state">Arrêté</h1>
+      <p id="detail">Le récepteur est éteint.</p>
+    </div>
+    <button id="toggle" class="primary">Démarrer</button>
+  </header>
+
+  <section class="card warnings" id="warnings" hidden>
+    <ul id="warning-list"></ul>
+    <button id="firewall" hidden>Autoriser dans le pare-feu</button>
+  </section>
+
+  <form class="card" id="settings">
+    <label>Nom sur l'iPhone<input name="name" maxlength="50" required></label>
+    <div class="row">
+      <label>Résolution
+        <select name="resolution">
+          <option value="1280x720">720p</option>
+          <option value="1920x1080">1080p</option>
+          <option value="2560x1440">1440p</option>
+          <option value="3840x2160">4K</option>
+        </select>
+      </label>
+      <label>FPS
+        <select name="fps">
+          <option value="30">30</option>
+          <option value="60">60</option>
+        </select>
+      </label>
+    </div>
+    <label>Sortie vidéo
+      <select name="video_sink">
+        <option value="d3d12videosink">Direct3D 12</option>
+        <option value="d3d11videosink">Direct3D 11</option>
+        <option value="autovideosink">Automatique</option>
+      </select>
+    </label>
+    <label class="check"><input type="checkbox" name="low_latency">Latence minimale</label>
+    <label class="check"><input type="checkbox" name="audio">Son</label>
+    <label class="check"><input type="checkbox" name="fullscreen">Plein écran</label>
+    <label class="check"><input type="checkbox" name="h265">H.265 (nécessaire pour la 4K)</label>
+    <label class="check"><input type="checkbox" name="autostart">Démarrer le récepteur à l'ouverture</label>
+    <label>Chemin de uxplay.exe<input name="uxplay_path" placeholder="Recherche automatique" spellcheck="false"></label>
+    <button type="submit" class="primary">Enregistrer</button>
+    <p class="note" id="saved" role="status"></p>
+  </form>
+
+  <details class="card">
+    <summary>Journal</summary>
+    <pre id="logs"></pre>
+    <button id="copy" type="button">Copier le journal</button>
+  </details>
+
+  <p class="note">Ctrl+Alt+A démarrer ou arrêter · Ctrl+Alt+R relancer · Ctrl+Alt+O ouvrir<br>Dans la fenêtre vidéo : Alt+Entrée pour le plein écran</p>
+  <script src="main.js"></script>
+</body>
+</html>

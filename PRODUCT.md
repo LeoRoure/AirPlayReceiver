@@ -16,7 +16,7 @@ Recevoir sur un PC Windows la recopie de l’écran d’un iPhone par AirPlay. R
 Tout est dans l’installeur (UxPlay et GStreamer compris). La vidéo s’affiche dans une fenêtre séparée ; l’application pilote le récepteur.
 
 ## Operating Context
-Fenêtre de 560 × 700, minimum 420 × 560, et icône de notification. Le geste se fait en partie sur l’iPhone : Centre de contrôle, Recopie de l’écran, puis le nom du PC, et la première fois un code à 4 chiffres affiché sur le PC. Le PC et l’iPhone sont sur la même box.
+Fenêtre de 960 × 660, minimum 720 × 520, et icône de notification. Le geste se fait en partie sur l’iPhone : Centre de contrôle, Recopie de l’écran, puis le nom du PC, et la première fois un code à 4 chiffres affiché sur le PC. Le PC et l’iPhone sont sur la même box.
 
 ## Capabilities and Constraints
 - États : arrêté, démarrage, en attente, connecté, erreur.

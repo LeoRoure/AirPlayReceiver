@@ -13,22 +13,23 @@ The code can be switched off in the settings; then any device on the same networ
 
 Nothing else to install: UxPlay and GStreamer are included.
 
-The **Mettre à jour** button turns blue when a new version is available.
+The version number, bottom right, offers the update when a new version is available.
 
 ## What it does
 
 - Start and stop the receiver, connection status, log with copy button
-- 4K H.265 at 60 FPS by default, adjustable
+- 1080p at 60 FPS by default, up to 4K (H.265)
 - Tray icon; Ctrl+Alt+A start/stop, Ctrl+Alt+R restart, Ctrl+Alt+O open; Alt+Enter full screen in the video window
+- On connection, the iPhone of the home screen lifts off and becomes the video window, sized to the screen and named after the device
 - Restarts UxPlay if it crashes, and kills it when the app closes
-- Ctrl+K command palette, dark and light themes
+- Ctrl+K command palette, dark and light finishes
 
 Mirroring is one-way: the PC cannot control the iPhone.
 
 ## UxPlay command
 
 ```
-uxplay -n "Mon PC" -nh -s 3840x2160@60 -fps 60 -p -nohold -vs d3d12videosink -vsync no -h265 -pin -reg <file> -key <file>
+uxplay -n "Mon PC" -nh -s 1920x1080@60 -fps 60 -p -nohold -vs d3d12videosink -vsync no -h265 -pin -reg <file> -key <file>
 ```
 
 Ports: TCP 7000, 7001, 7100; UDP 6000, 6001, 7011.

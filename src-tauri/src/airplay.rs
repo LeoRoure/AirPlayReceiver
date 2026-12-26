@@ -213,6 +213,10 @@ impl Airplay {
         self.lock().logs.iter().cloned().collect()
     }
 
+    pub fn pid(&self) -> Option<u32> {
+        self.lock().child.as_ref().map(Child::id)
+    }
+
     pub fn is_running(&self) -> bool {
         self.lock().child.is_some()
     }

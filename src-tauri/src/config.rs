@@ -26,7 +26,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             name: "Mon PC".into(),
-            resolution: "3840x2160".into(),
+            resolution: "1920x1080".into(),
             fps: 60,
             fullscreen: false,
             audio: true,
@@ -152,7 +152,7 @@ mod tests {
         let c = Config::default();
         c.validate().unwrap();
         let line = c.uxplay_args().join(" ");
-        assert!(line.contains("-s 3840x2160@60 -fps 60") && line.contains("-h265"));
+        assert!(line.contains("-s 1920x1080@60 -fps 60") && line.contains("-h265"));
         assert!(line.contains("-vsync no"));
         assert!(!line.contains("-fs") && !line.contains("-as 0"));
     }

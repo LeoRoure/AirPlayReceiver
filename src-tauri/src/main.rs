@@ -2,11 +2,13 @@
 
 mod airplay;
 mod config;
+mod envol;
 mod system;
 mod update;
 
 use airplay::{Airplay, Launch, State, Status, Update};
 use config::Config;
+use envol::Envol;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::menu::{Menu, MenuItem};
@@ -101,6 +103,24 @@ fn add_firewall_rule(app: tauri::State<App>) -> Result<(), String> {
     system::add_firewall_rule(&uxplay)
 }
 
+/// 0x00BBVVRR : --bg de style.css.
+const CAPTION_LIGHT: u32 = 0x00DE_DBD9;
+const CAPTION_DARK: u32 = 0x0014_1211;
+
+/// Donne à la barre de titre la teinte de l'interface. Sans effet avant Windows 11.
+#[tauri::command]
+fn set_caption(window: tauri::WebviewWindow, light: bool) {
+    #[cfg(windows)]
+    if let Ok(handle) = window.hwnd() {
+        use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CAPTION_COLOR};
+        let color: u32 = if light { CAPTION_LIGHT } else { CAPTION_DARK };
+        // SAFETY: la fenêtre existe pendant l'appel et l'attribut attend 4 octets.
+        unsafe {
+            DwmSetWindowAttribute(handle.0 as _, DWMWA_CAPTION_COLOR as u32, (&raw const color).cast(), 4);
+        }
+    }
+}
+
 fn show_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
@@ -169,6 +189,19 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 let label = state_label(status.state);
                 let _ = tray.set_tooltip(Some(format!("AirPlay Receiver : {label}")));
             }
+            // La fenêtre vidéo arrive : la guetter avant qu'elle n'apparaisse. En plein écran, la laisser faire.
+            let envol = handle.state::<Envol>();
+            if let Some(app) = handle.try_state::<App>() {
+                match (status.state, app.airplay.pid()) {
+                    (State::Connected, Some(pid)) if !app.config().fullscreen => {
+                        // « iPhone de Léa (iPhone15,2) » : garder le nom.
+                        let name = status.device.as_deref().and_then(|d| d.split(" (").next()).unwrap_or("iPhone");
+                        envol.watch_once(&handle, pid, name.to_string());
+                    },
+                    (State::Connected, _) => {}
+                    _ => envol.release(&handle),
+                }
+            }
             // Sans la fenêtre, le code resterait invisible.
             if status.pin.is_some() {
                 show_window(&handle);
@@ -179,6 +212,12 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 
     let autostart = config.autostart;
     app.manage(App { airplay, config: Mutex::new(config), config_path, data_dir });
+
+    // Après l'état ci-dessus : les pages le demandent dès leur chargement.
+    for window in app.config().app.windows.clone() {
+        tauri::WebviewWindowBuilder::from_config(app.handle(), &window)?.build()?;
+    }
+    envol::prepare(app.handle());
 
     // Ctrl+Alt+A : démarrer/arrêter. Ctrl+Alt+R : relancer. Ctrl+Alt+O : ouvrir.
     let keys = [Code::KeyA, Code::KeyR, Code::KeyO];
@@ -217,6 +256,7 @@ fn main() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(update::Pending::default())
+        .manage(Envol::default())
         .setup(setup)
         .on_window_event(|window, event| {
             // Fermer la fenêtre réduit dans la zone de notification.
@@ -234,6 +274,10 @@ fn main() {
             get_logs,
             check_system,
             add_firewall_rule,
+            set_caption,
+            envol::fly,
+            envol::landed,
+            envol::flight_over,
             update::check_update,
             update::install_update
         ])

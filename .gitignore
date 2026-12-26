@@ -5,3 +5,5 @@ src-tauri/gen/
 *.key.pub
 src-tauri/uxplay-bundle/
 scripts/protect-key/target/
+__pycache__/
+design/blender/*.blend

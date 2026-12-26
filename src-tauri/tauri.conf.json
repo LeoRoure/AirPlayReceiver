@@ -8,14 +8,30 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "AirPlay Receiver",
-        "width": 560,
-        "height": 700,
-        "minWidth": 420,
-        "minHeight": 560,
+        "width": 960,
+        "height": 660,
+        "minWidth": 720,
+        "minHeight": 520,
         "maximizable": false,
         "theme": "Dark",
-        "backgroundColor": "#0f1013"
+        "backgroundColor": "#111214"
+      },
+      {
+        "label": "envol",
+        "create": false,
+        "title": "AirPlay Receiver (transition)",
+        "url": "envol.html",
+        "visible": false,
+        "focus": false,
+        "focusable": false,
+        "transparent": true,
+        "decorations": false,
+        "shadow": false,
+        "resizable": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true
       }
     ],
     "security": { "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost" }

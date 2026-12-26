@@ -6,29 +6,28 @@ const form = $("settings");
 const logs = [];
 let current = "stopped";
 
-/* Pour chaque état : le mot, le titre qui dit quoi faire, et la phrase. */
+/* Pour chaque état : le titre, et la consigne s'il y en a une. */
 const LABELS = {
-  stopped: ["Arrêté", "Prêt à démarrer", "Démarrez le récepteur, puis prenez votre iPhone."],
-  starting: ["Démarrage", "Un instant…", "Le récepteur se lance."],
-  waiting: ["En attente", "Prenez votre iPhone", "Centre de contrôle, puis Recopie de l’écran, puis « {nom} »."],
-  connected: ["Connecté", "Recopie en cours", "L’écran s’affiche dans la fenêtre vidéo. Alt+Entrée pour le plein écran."],
-  error: ["Erreur", "Le récepteur s’est arrêté", "Ouvrez le journal pour voir la cause, puis redémarrez."],
+  stopped: ["À l’arrêt", ""],
+  starting: ["Démarrage", ""],
+  waiting: ["En attente d’un iPhone", "Centre de contrôle › Recopie de l’écran › {nom}"],
+  connected: ["Diffusion en cours", "Alt+Entrée dans la vidéo pour le plein écran"],
+  error: ["Arrêt inattendu", "Remettez l’interrupteur sur marche."],
 };
 const isOff = () => ["stopped", "error"].includes(current);
 
-/* Trois vues : l'accueil, et le journal ou les réglages avec un retour (ou Échap). */
+/* Trois vues. Le mot en bas à gauche mène aux paramètres, puis ramène en arrière (ou Échap). */
 const VIEWS = { home: "home", journal: "journal", settings: "settings-view" };
 function show(view) {
   for (const [name, id] of Object.entries(VIEWS)) $(id).hidden = name !== view;
-  for (const button of document.querySelectorAll("header [data-view]")) {
-    if (button.dataset.view === view) button.setAttribute("aria-current", "page");
-    else button.removeAttribute("aria-current");
-  }
+  $("nav").textContent = view === "home" ? "Paramètres" : "Retour";
+  $("nav").dataset.view = view === "home" ? "settings" : "home";
   if (view === "journal") renderLogs();
 }
-for (const button of document.querySelectorAll("[data-view]")) {
-  button.addEventListener("click", () => show(button.dataset.view));
-}
+document.addEventListener("click", (event) => {
+  const view = event.target.closest?.("button[data-view]")?.dataset.view;
+  if (view) show(view);
+});
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !$("palette").open) show("home");
 });
@@ -39,25 +38,34 @@ let clock = null;
 function sessionClock() {
   const seconds = Math.floor((Date.now() - since) / 1000);
   const two = (n) => String(n).padStart(2, "0");
-  $("airplay-meta").textContent = ` · ${two(Math.floor(seconds / 60))}:${two(seconds % 60)}`;
+  $("detail").textContent = `${two(Math.floor(seconds / 60))}:${two(seconds % 60)} › ${LABELS.connected[1]}`;
 }
 
 function showStatus({ state, device, message, pin }) {
   const connecting = state === "connected" && current !== "connected";
+  const leaving = current === "connected" && state !== "connected";
   current = state;
-  let [word, title, detail] = LABELS[state];
+  let [title, detail] = LABELS[state];
   detail = detail.replace("{nom}", () => saved?.name ?? "ce PC");
   if (state === "connected" && device) title = device;
-  if (pin) [title, detail] = ["Tapez ce code", "Sur l’iPhone, quand il le demande."];
+  if (pin) detail = "Tapez ce code sur l’iPhone";
   document.body.dataset.state = state;
-  $("status-word").textContent = word;
+  if (connecting) takeOff();
+  if (leaving) comeBack();
+  // Les poses de l'envol se chargent pendant l'attente et se libèrent à l'arrêt.
+  if (!connecting && !leaving) window.__TAURI__.event.emitTo("envol", "prepare", state === "waiting" || state === "connected" ? finish() : null);
   $("state").textContent = title;
+  $("state").hidden = Boolean(pin);
   $("detail").textContent = message ?? detail;
-  $("toggle").textContent = isOff() ? "Démarrer" : "Arrêter";
-  $("toggle").classList.toggle("primary", isOff());
+  if (state === "error") {
+    const link = Object.assign(document.createElement("button"), { type: "button", className: "word", textContent: "Journal" });
+    link.dataset.view = "journal";
+    $("detail").append(link);
+  }
+  $("toggle").setAttribute("aria-checked", !isOff());
 
   $("pin").hidden = !pin;
-  $("pin-code").replaceChildren(...[...(pin ?? "")].map((digit) => Object.assign(document.createElement("span"), { textContent: digit })));
+  $("pin").replaceChildren(...[...(pin ?? "")].map((digit) => Object.assign(document.createElement("span"), { textContent: digit })));
   if (pin) show("home");
 
   if (connecting) {
@@ -66,9 +74,45 @@ function showStatus({ state, device, message, pin }) {
     sessionClock();
   } else if (state !== "connected") {
     clearInterval(clock);
-    $("airplay-meta").textContent = "";
   }
 }
+
+/* L'envol : à la connexion, l'iPhone quitte la scène et devient la fenêtre vidéo ; à la fin, il revient.
+   Le trajet se joue dans un calque à part (envol.js), ici on dit seulement d'où il part. */
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+const lightFinish = () => {
+  const mode = document.documentElement.dataset.mode;
+  return mode === "light" || (mode === "system" && systemLight.matches);
+};
+const finish = () => (lightFinish() ? "clair" : "sombre");
+
+/* Place de l'iPhone dans la page. Ces trois repères sont donnés par design/blender/scene.py (« depart »). */
+function phoneRect() {
+  const box = document.querySelector(".scene").getBoundingClientRect();
+  const width = Math.min(box.width, (box.height * 1920) / 924);
+  const height = (width * 924) / 1920;
+  const size = width * .20725;
+  return {
+    x: box.x + (box.width - width) / 2 + width * .29393 - size / 2,
+    y: box.y + (box.height - height) / 2 + height * .70453 - size / 2,
+    w: size,
+    h: size,
+  };
+}
+const setPhone = (place) => (document.body.dataset.phone = place);
+
+async function fly(back) {
+  if (still.matches || $("home").hidden || document.hidden) return false;
+  return invoke("fly", { phone: phoneRect(), light: lightFinish(), back }).catch(() => false);
+}
+async function takeOff() {
+  if (!(await fly(false))) setPhone("away");
+}
+async function comeBack() {
+  if (!(await fly(true))) setPhone("home");
+}
+listen("lifted", () => current === "connected" && setPhone("away"));
+listen("returned", () => current !== "connected" && setPhone("home"));
 
 let pending = false;
 function renderLogs() {
@@ -86,11 +130,11 @@ function renderLogs() {
 /* Réglages. */
 let saved = null;
 
-/* Le nom et la qualité en vigueur, au pied de l'accueil. */
+/* La ligne de télémétrie : ce qui est en vigueur, rien d'autre. */
 function showSummary(config) {
-  $("airplay-name").textContent = config.name;
-  const resolution = form.elements.resolution.querySelector(`[value="${config.resolution}"]`)?.text ?? config.resolution;
-  $("quality").textContent = `${resolution} · ${config.fps} images/s`;
+  $("t-host").textContent = config.name;
+  $("t-resolution").textContent = form.elements.resolution.querySelector(`[value="${config.resolution}"]`)?.text ?? config.resolution;
+  $("t-fps").textContent = `${config.fps} FPS`;
 }
 
 async function checkSystem() {
@@ -164,14 +208,11 @@ form.addEventListener("submit", async (event) => {
 });
 
 function toggle() {
-  invoke(isOff() ? "start_server" : "stop_server").catch(() => {}); // l'erreur arrive par « status »
+  const start = isOff();
+  $("toggle").setAttribute("aria-checked", start); // le curseur suit le doigt ; l'état réel arrive par « status »
+  invoke(start ? "start_server" : "stop_server").catch(() => $("toggle").setAttribute("aria-checked", !isOff()));
 }
 $("toggle").addEventListener("click", toggle);
-
-$("rename").addEventListener("click", () => {
-  show("settings");
-  form.elements.name.select();
-});
 
 $("firewall").addEventListener("click", async () => {
   try {
@@ -194,7 +235,13 @@ function applyMode(mode) {
   document.documentElement.dataset.mode = mode;
   document.querySelector(`input[name="mode"][value="${mode}"]`).checked = true;
   window.__TAURI__.window?.getCurrentWindow().setTheme(mode === "system" ? null : mode).catch(() => {});
+  setCaption();
 }
+const systemLight = matchMedia("(prefers-color-scheme: light)");
+function setCaption() {
+  invoke("set_caption", { light: lightFinish() }).catch(() => {});
+}
+systemLight.addEventListener("change", setCaption);
 function setMode(mode) {
   localStorage.setItem("theme", mode);
   applyMode(mode);
@@ -204,38 +251,44 @@ for (const radio of document.querySelectorAll('input[name="mode"]')) {
 }
 applyMode(document.documentElement.dataset.mode);
 
-/* Mise à jour : vérifiée au lancement, puis toutes les six heures. */
-const updateButton = $("update");
+/* Le numéro de version sert aussi de mise à jour : vérifiée au lancement, puis toutes les six heures. */
+const versionButton = $("version");
 let update = { available: null };
 
+function showVersion() {
+  versionButton.textContent = update.available ? `V${update.current} › Installer V${update.available}` : update.current ? `V${update.current}` : "Version";
+  versionButton.title = update.available ? "Installe la mise à jour et redémarre" : "Rechercher une mise à jour";
+}
+window.__TAURI__.app.getVersion().then((version) => {
+  update.current ??= version;
+  showVersion();
+});
 async function checkUpdate() {
   update = await invoke("check_update");
-  $("version").textContent = `Version ${update.current}`;
-  updateButton.classList.toggle("ready", update.available !== null);
-  updateButton.title = update.available
-    ? `Installer la version ${update.available} et redémarrer`
-    : "Vous avez la dernière version";
+  showVersion();
 }
 
-updateButton.addEventListener("click", async () => {
-  updateButton.disabled = true;
+versionButton.addEventListener("click", async () => {
+  versionButton.disabled = true;
   $("notice").textContent = "";
   try {
     if (update.available) {
-      updateButton.textContent = "Téléchargement…";
+      versionButton.textContent = "Téléchargement…";
       await invoke("install_update");
     } else {
+      versionButton.textContent = "Recherche…";
       await checkUpdate();
-      if (!update.available) updateButton.textContent = "À jour";
+      if (!update.available) versionButton.textContent = `V${update.current} à jour`;
     }
   } catch (error) {
     $("notice").textContent = error;
+    showVersion();
   }
-  updateButton.disabled = false;
-  setTimeout(() => (updateButton.textContent = "Mettre à jour"), 2000);
+  versionButton.disabled = false;
+  setTimeout(showVersion, 2000);
 });
 
-// Sans réseau, le bouton reste neutre ; un clic réessaie.
+// Sans réseau, le numéro reste seul ; un clic réessaie.
 const silentCheck = () => checkUpdate().catch(() => {});
 silentCheck();
 setInterval(silentCheck, 6 * 3600 * 1000);
@@ -255,16 +308,16 @@ function commands() {
   return [
     [isOff() ? "Démarrer le récepteur" : "Arrêter le récepteur", toggle],
     ["Redémarrer le récepteur", () => invoke("start_server").catch(() => {})],
-    ["Ouvrir les réglages", () => show("settings")],
+    ["Ouvrir les paramètres", () => show("settings")],
     ["Voir le journal", () => show("journal")],
     ["Copier le journal", copyLogs],
     ["Résolution 1080p", () => setAndSave("resolution", "1920x1080")],
     ["Résolution 4K", () => setAndSave("resolution", "3840x2160")],
     ["30 images par seconde", () => setAndSave("fps", "30")],
     ["60 images par seconde", () => setAndSave("fps", "60")],
-    ["Thème clair", () => setMode("light")],
-    ["Thème sombre", () => setMode("dark")],
-    ["Mettre à jour", () => updateButton.click()],
+    ["Finition aluminium clair", () => setMode("light")],
+    ["Finition anthracite", () => setMode("dark")],
+    ["Mettre à jour", () => versionButton.click()],
   ];
 }
 

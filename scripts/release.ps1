@@ -27,6 +27,9 @@ if (git status --porcelain) { throw 'Commitez les modifications avant de publier
 $published = @(& $gh release list --repo $repo --limit 100 --json tagName --jq '.[].tagName')
 if ($LASTEXITCODE -ne 0) { throw 'GitHub inaccessible : lancez gh auth login' }
 if ($published -contains $tag) { throw "La version $version existe déjà : augmentez-la dans Cargo.toml" }
+# Demandé avant la compilation, jamais enregistré. Voir scripts\protect-key.
+$secure = Read-Host 'Mot de passe de la clé de signature (Entrée si elle n''en a pas)' -AsSecureString
+$password = (New-Object Net.NetworkCredential('', $secure)).Password
 
 # UxPlay et GStreamer livrés dans l'installeur (MSYS2 requis sur le PC qui publie seulement).
 $env:MSYSTEM = 'UCRT64'
@@ -43,7 +46,7 @@ Set-Location "$root\src-tauri"
 Invoke-Checked cargo @('test', '--release')
 $env:CARGO_ENCODED_RUSTFLAGS = $flags -join [char]0x1f
 $env:TAURI_SIGNING_PRIVATE_KEY = Get-Content -Raw $key
-$env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = ''
+$env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = $password
 try {
     Invoke-Checked cargo @('tauri', 'build', '--ci', '--config', 'tauri.bundle.conf.json')
 }

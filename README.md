@@ -49,6 +49,12 @@ powershell -File scripts\release.ps1 -Notes "What changed"
 
 The update signing key lives in `%USERPROFILE%\.airplayreceiver`. Back it up: without it, installed copies can no longer be updated.
 
+To put a password on that key (the key pair stays the same, so installed copies still update), run this once. `release.ps1` then asks for the password.
+
+```powershell
+cargo run --release --manifest-path scripts\protect-key\Cargo.toml
+```
+
 ## Licences
 
 The installer includes [UxPlay](https://github.com/FDH2/UxPlay) (GPL v3) and, from MSYS2, GStreamer, FFmpeg and their libraries. Their licences and source links are installed in `uxplay\licenses`; the UxPlay source is attached to each release.

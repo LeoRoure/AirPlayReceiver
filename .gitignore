@@ -4,3 +4,4 @@ src-tauri/gen/
 *.key
 *.key.pub
 src-tauri/uxplay-bundle/
+scripts/protect-key/target/

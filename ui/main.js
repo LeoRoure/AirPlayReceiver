@@ -6,12 +6,13 @@ const form = $("settings");
 const logs = [];
 let current = "stopped";
 
+/* Pour chaque état : le mot, le titre qui dit quoi faire, et la phrase. */
 const LABELS = {
-  stopped: ["Arrêté", "Démarrez le récepteur, puis choisissez-le sur l’iPhone."],
-  starting: ["Démarrage…", "Lancement de UxPlay."],
-  waiting: ["En attente", "Sur l’iPhone : Centre de contrôle, puis Recopie de l’écran."],
-  connected: ["Connecté", "Recopie en cours."],
-  error: ["Erreur", "Voir le journal."],
+  stopped: ["Arrêté", "Prêt à démarrer", "Démarrez le récepteur, puis prenez votre iPhone."],
+  starting: ["Démarrage", "Un instant…", "Le récepteur se lance."],
+  waiting: ["En attente", "Prenez votre iPhone", "Centre de contrôle, puis Recopie de l’écran, puis « {nom} »."],
+  connected: ["Connecté", "Recopie en cours", "L’écran s’affiche dans la fenêtre vidéo. Alt+Entrée pour le plein écran."],
+  error: ["Erreur", "Le récepteur s’est arrêté", "Ouvrez le journal pour voir la cause, puis redémarrez."],
 };
 const isOff = () => ["stopped", "error"].includes(current);
 
@@ -44,10 +45,14 @@ function sessionClock() {
 function showStatus({ state, device, message, pin }) {
   const connecting = state === "connected" && current !== "connected";
   current = state;
-  const [title, detail] = LABELS[state];
+  let [word, title, detail] = LABELS[state];
+  detail = detail.replace("{nom}", () => saved?.name ?? "ce PC");
+  if (state === "connected" && device) title = device;
+  if (pin) [title, detail] = ["Tapez ce code", "Sur l’iPhone, quand il le demande."];
   document.body.dataset.state = state;
+  $("status-word").textContent = word;
   $("state").textContent = title;
-  $("detail").textContent = message ?? (state === "connected" && device ? `Recopie de ${device}.` : detail);
+  $("detail").textContent = message ?? detail;
   $("toggle").textContent = isOff() ? "Démarrer" : "Arrêter";
   $("toggle").classList.toggle("primary", isOff());
 
@@ -78,8 +83,15 @@ function renderLogs() {
   });
 }
 
-/* Réglages. Certains champs sont hors du <form>, rattachés par l'attribut « form ». */
+/* Réglages. */
 let saved = null;
+
+/* Le nom et la qualité en vigueur, au pied de l'accueil. */
+function showSummary(config) {
+  $("airplay-name").textContent = config.name;
+  const resolution = form.elements.resolution.querySelector(`[value="${config.resolution}"]`)?.text ?? config.resolution;
+  $("quality").textContent = `${resolution} · ${config.fps} images/s`;
+}
 
 async function checkSystem() {
   const report = await invoke("check_system");
@@ -105,7 +117,7 @@ function fillForm(config) {
     if (field.type === "checkbox") field.checked = config[field.name];
     else field.value = config[field.name];
   }
-  $("airplay-name").textContent = config.name;
+  showSummary(config);
 }
 
 function readForm() {
@@ -142,7 +154,7 @@ form.addEventListener("submit", async (event) => {
   try {
     await invoke("save_config", { config });
     saved = config;
-    $("airplay-name").textContent = config.name;
+    showSummary(config);
     saveBar("Enregistré.", false);
     hideSaveBar = setTimeout(() => ($("savebar").hidden = true), 2000);
     checkSystem();

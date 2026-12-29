@@ -29,7 +29,10 @@ Invoke-Msys "pacman -S --needed --noconfirm git $($packages -join ' ')"
 Invoke-Msys 'test -d ~/UxPlay || git clone --depth 1 https://github.com/FDH2/UxPlay ~/UxPlay'
 # Version relue et testée : ne livrer aux utilisateurs que celle-là. La changer après vérification.
 $commit = '026f9ba0a59d41002958e32f594c50d4be12c687'
-Invoke-Msys "cd ~/UxPlay && git fetch --depth 1 origin $commit && git checkout --detach $commit"
+Invoke-Msys "cd ~/UxPlay && git fetch --depth 1 origin $commit && git checkout --force --detach $commit"
+# Correctif maison : UxPlay annonce la taille de la vidéo, pour que la fenêtre suive la rotation de l'iPhone.
+$patch = (Join-Path $PSScriptRoot 'uxplay-video-size.patch') -replace '\\', '/'
+Invoke-Msys "cd ~/UxPlay && git apply '$patch'"
 Invoke-Msys 'cd ~/UxPlay && cmake -S . -B build -G Ninja && cmake --build build && cmake --install build --prefix /ucrt64'
 
 # Sans ce réglage, le journal arriverait par blocs au lieu de ligne par ligne.

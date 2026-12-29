@@ -31,6 +31,8 @@ pub struct Status {
     pub message: Option<String>,
     /// Code à taper sur un iPhone pas encore enregistré.
     pub pin: Option<String>,
+    /// Taille de l'image affichée : elle change quand l'iPhone pivote, ou avec la touche R.
+    pub video: Option<(u32, u32)>,
 }
 
 pub enum Update {
@@ -46,6 +48,9 @@ struct Tracker {
     sockets: u32,
     ready: bool,
     fatal: Option<String>,
+    /// Taille envoyée par l'iPhone, et quarts de tour demandés dans la fenêtre vidéo.
+    size: Option<(u32, u32)>,
+    turns: u32,
 }
 
 impl Tracker {
@@ -56,6 +61,13 @@ impl Tracker {
             // Seulement des chiffres : la ligne vient d'un programme qui parle au réseau.
             let code: String = rest.chars().take_while(char::is_ascii_digit).take(8).collect();
             self.status.pin = (!code.is_empty()).then_some(code);
+        } else if let Some((_, size)) = line.split_once("raop_rtp_mirror video size ") {
+            let parse = |(w, h): (&str, &str)| Some((w.parse().ok()?, h.parse().ok()?));
+            self.size = size.trim().split_once('x').and_then(parse).filter(|&(w, h)| w > 0 && h > 0);
+            self.orient();
+        } else if let Some((_, turns)) = line.split_once("video turned ") {
+            self.turns = turns.trim().parse().unwrap_or(0);
+            self.orient();
         } else if has("registered new client") {
             self.status.pin = None;
         } else if has("Initialized server socket") {
@@ -84,6 +96,10 @@ impl Tracker {
         }
     }
 
+    fn orient(&mut self) {
+        self.status.video = self.size.map(|(w, h)| if self.turns % 2 == 1 { (h, w) } else { (w, h) });
+    }
+
     fn set(&mut self, state: State) {
         self.status.state = state;
         self.status.message = None;
@@ -92,6 +108,9 @@ impl Tracker {
     fn disconnected(&mut self) {
         if self.ready && self.status.state != State::Error {
             self.status.device = None;
+            self.status.video = None;
+            self.size = None;
+            self.turns = 0;
             self.set(State::Waiting);
         }
     }
@@ -250,6 +269,7 @@ impl Airplay {
                 device: None,
                 message: Some(message.to_string()),
                 pin: None,
+                video: None,
             };
             inner.tracker.status.clone()
         };
@@ -359,6 +379,7 @@ impl Airplay {
                 device: None,
                 message: Some(message),
                 pin: None,
+                video: None,
             };
             (inner.tracker.status.clone(), restart)
         };
@@ -460,11 +481,19 @@ mod tests {
         assert_eq!(t.status.state, State::Connected);
         assert_eq!(t.status.device.as_deref(), Some("iPhone de Test (iPhone15,2)"));
 
+        feed(&mut t, &["raop_rtp_mirror video size 1920x886"]);
+        assert_eq!(t.status.video, Some((1920, 886)));
+        feed(&mut t, &["video turned 1"]);
+        assert_eq!(t.status.video, Some((886, 1920)));
+        feed(&mut t, &["video turned 2"]);
+        assert_eq!(t.status.video, Some((1920, 886)));
+
         feed(&mut t, &["Connection closed on socket 620"]);
         assert_eq!(t.status.state, State::Connected);
         feed(&mut t, &["Connection closed on socket 744"]);
         assert_eq!(t.status.state, State::Waiting);
         assert_eq!(t.status.device, None);
+        assert_eq!(t.status.video, None);
     }
 
     #[test]

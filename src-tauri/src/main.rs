@@ -197,6 +197,9 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                         // « iPhone de Léa (iPhone15,2) » : garder le nom.
                         let name = status.device.as_deref().and_then(|d| d.split(" (").next()).unwrap_or("iPhone");
                         envol.watch_once(&handle, pid, name.to_string());
+                        if let Some(size) = status.video {
+                            envol.reshape(size);
+                        }
                     },
                     (State::Connected, _) => {}
                     _ => envol.release(&handle),

@@ -19,7 +19,8 @@ The version number, bottom right, offers the update when a new version is availa
 
 - Start and stop the receiver, connection status, log with copy button
 - 1080p at 60 FPS by default, up to 4K (H.265)
-- Tray icon; Ctrl+Alt+A start/stop, Ctrl+Alt+R restart, Ctrl+Alt+O open; Alt+Enter full screen in the video window
+- Tray icon; Ctrl+Alt+A start/stop, Ctrl+Alt+R restart, Ctrl+Alt+O open; Alt+Enter full screen in the video window, R turns the picture by 90° (the iPhone camera app never rotates its screen)
+- The video window follows the iPhone when it rotates
 - On connection, the iPhone of the home screen lifts off and becomes the video window, sized to the screen and named after the device
 - Restarts UxPlay if it crashes, and kills it when the app closes
 - Ctrl+K command palette, dark and light finishes

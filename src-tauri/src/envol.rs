@@ -35,6 +35,8 @@ struct Inner {
     /// Fenêtre vidéo de la session, et son rectangle utile la dernière fois qu'on l'a vue.
     video: Option<isize>,
     last: Option<Rect>,
+    /// Format (largeur / hauteur) de la vidéo reçue, quand UxPlay l'a annoncé.
+    aspect: Option<f64>,
 }
 
 #[derive(Clone, Default)]
@@ -46,6 +48,18 @@ struct Flight {
     to: Rect,
     light: bool,
     back: bool,
+}
+
+/// La vidéo a pivoté : même grand côté, même centre, sans sortir de la zone de travail.
+fn turn(current: Rect, aspect: f64, area: Rect) -> Rect {
+    let long = current.w.max(current.h);
+    let (w, h) = if aspect >= 1.0 { (long, long / aspect) } else { (long * aspect, long) };
+    // Une marge pour la barre de titre et les bords de la fenêtre.
+    let shrink = (area.w * 0.96 / w).min(area.h * 0.92 / h).min(1.0);
+    let (w, h) = (w * shrink, h * shrink);
+    let x = (current.x + (current.w - w) / 2.0).min(area.x + area.w * 0.98 - w).max(area.x + area.w * 0.02);
+    let y = (current.y + (current.h - h) / 2.0).min(area.y + area.h * 0.98 - h).max(area.y + area.h * 0.06);
+    Rect { x: x.round(), y: y.round(), w: w.round(), h: h.round() }
 }
 
 /// Place un rectangle au format `aspect` au centre de la zone de travail.
@@ -70,10 +84,16 @@ impl Envol {
             // L'app demande le vol au même moment : garder ce qu'elle a déjà posé.
             inner.watching = true;
             inner.last = None;
+            inner.aspect = None;
             inner.session
         };
         let (this, app) = (self.clone(), app.clone());
         std::thread::spawn(move || this.follow(&app, pid, session, &title));
+    }
+
+    /// Taille de la vidéo annoncée par UxPlay.
+    pub fn reshape(&self, (w, h): (u32, u32)) {
+        self.lock().aspect = Some(f64::from(w) / f64::from(h.max(1)));
     }
 
     /// Fin de la recopie : arrête la surveillance.
@@ -133,18 +153,29 @@ impl Envol {
             win::pump(4);
         }
         self.lock().landed = true;
+        let mut applied = self.lock().aspect.unwrap_or(aspect);
         if let Some(area) = work_area(app) {
-            win::place(video, fit(area, aspect));
+            win::place(video, fit(area, applied));
         }
         let flying = self.lock().flying;
         if flying {
             win::next_frames();
             let _ = app.emit_to("envol", "reveal", ());
         }
-        // Se souvenir de sa place, pour le retour.
+        // Suivre la rotation de l'iPhone, et se souvenir de la place de la fenêtre pour le retour.
         while self.lock().session == session {
+            let wanted = self.lock().aspect;
             if let Some(rect) = win::client(video) {
-                self.lock().last = Some(rect);
+                // Agrandie ou en plein écran : la taille est celle choisie par l'utilisateur.
+                match wanted {
+                    Some(aspect) if (aspect - applied).abs() > 0.01 && win::is_floating(video) => {
+                        applied = aspect;
+                        if let Some(area) = work_area_around(app, rect) {
+                            win::resize(video, turn(rect, aspect, area));
+                        }
+                    }
+                    _ => self.lock().last = Some(rect),
+                }
             }
             win::pump(100);
         }
@@ -154,6 +185,19 @@ impl Envol {
 /// Zone de travail de l'écran où se trouve l'application, en pixels physiques.
 fn work_area(app: &AppHandle) -> Option<Rect> {
     let monitor = app.get_webview_window("main")?.current_monitor().ok()??;
+    let area = monitor.work_area();
+    Some(Rect {
+        x: area.position.x as f64,
+        y: area.position.y as f64,
+        w: area.size.width as f64,
+        h: area.size.height as f64,
+    })
+}
+
+/// Zone de travail de l'écran qui contient le centre de `rect`.
+fn work_area_around(app: &AppHandle, rect: Rect) -> Option<Rect> {
+    let monitor = app.monitor_from_point(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0).ok().flatten();
+    let Some(monitor) = monitor else { return work_area(app) };
     let area = monitor.work_area();
     Some(Rect {
         x: area.position.x as f64,
@@ -176,6 +220,10 @@ pub fn fly(app: AppHandle, envol: tauri::State<Envol>, phone: Rect, light: bool,
     let end = if back {
         // La vidéo a pu être déplacée : partir d'où elle était, si c'est sur le même écran.
         let Some(last) = envol.lock().last else { return false };
+        // Les poses sont celles d'un iPhone debout : pas de retour depuis une vidéo couchée.
+        if last.w > last.h {
+            return false;
+        }
         let (cx, cy) = (last.x + last.w / 2.0, last.y + last.h / 2.0);
         if cx < area.x || cx > area.x + area.w || cy < area.y || cy > area.y + area.h {
             return false;
@@ -366,8 +414,26 @@ mod win {
         }
     }
 
-    /// Fait coïncider la zone utile de la fenêtre avec `area`.
+    /// Fenêtre ordinaire : ni agrandie, ni réduite, ni en plein écran.
+    pub fn is_floating(window: isize) -> bool {
+        let window = window as HWND;
+        // SAFETY : voir `client`.
+        unsafe { IsZoomed(window) == 0 && IsIconic(window) == 0 && GetWindowLongW(window, GWL_STYLE) as u32 & WS_CAPTION == WS_CAPTION }
+    }
+
+    /// Fait coïncider la zone utile de la fenêtre avec `area`, et la met devant.
     pub fn place(window: isize, area: Rect) {
+        arrange(window, area, HWND_TOP, SWP_NOACTIVATE);
+        // SAFETY : voir `client`.
+        unsafe { SetForegroundWindow(window as HWND) };
+    }
+
+    /// Pareil, sans changer l'ordre des fenêtres ni prendre le clavier.
+    pub fn resize(window: isize, area: Rect) {
+        arrange(window, area, std::ptr::null_mut(), SWP_NOACTIVATE | SWP_NOZORDER);
+    }
+
+    fn arrange(window: isize, area: Rect, above: HWND, flags: u32) {
         let window = window as HWND;
         // SAFETY : voir `client`.
         unsafe {
@@ -384,14 +450,13 @@ mod win {
             let extra_h = frame.bottom - frame.top - inside.bottom;
             SetWindowPos(
                 window,
-                HWND_TOP,
+                above,
                 area.x as i32 - left,
                 area.y as i32 - top,
                 area.w as i32 + extra_w,
                 area.h as i32 + extra_h,
-                SWP_NOACTIVATE,
+                flags,
             );
-            SetForegroundWindow(window);
         }
     }
 
@@ -431,6 +496,10 @@ mod win {
     pub fn park(_: isize) {}
     pub fn dress(_: isize, _: &str, _: bool) {}
     pub fn place(_: isize, _: Rect) {}
+    pub fn resize(_: isize, _: Rect) {}
+    pub fn is_floating(_: isize) -> bool {
+        false
+    }
     pub fn show_quietly(_: isize) {}
     pub fn next_frames() {}
 }
@@ -438,6 +507,19 @@ mod win {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rotating_swaps_the_sides_around_the_same_center() {
+        let area = Rect { x: 0.0, y: 0.0, w: 3440.0, h: 1400.0 };
+        let portrait = fit(area, PHONE_ASPECT);
+        let landscape = turn(portrait, 1.0 / PHONE_ASPECT, area);
+        assert!((landscape.w - portrait.h).abs() <= 1.0 && (landscape.h - portrait.w).abs() <= 1.0);
+        assert!((landscape.x + landscape.w / 2.0 - portrait.x - portrait.w / 2.0).abs() <= 1.0);
+        // Au bord d'un petit écran, la fenêtre reste dedans.
+        let small = Rect { x: 0.0, y: 0.0, w: 1000.0, h: 900.0 };
+        let r = turn(Rect { x: 700.0, y: 0.0, w: 300.0, h: 1200.0 }, 2.0, small);
+        assert!(r.x >= 0.0 && r.y >= 0.0 && r.x + r.w <= small.w && r.y + r.h <= small.h);
+    }
 
     #[test]
     fn the_video_fits_the_screen_and_keeps_its_shape() {

@@ -1,0 +1,103 @@
+diff --git a/lib/raop_rtp_mirror.c b/lib/raop_rtp_mirror.c
+index 3abdda2..46f7b5e 100644
+--- a/lib/raop_rtp_mirror.c
++++ b/lib/raop_rtp_mirror.c
+@@ -200,6 +200,7 @@ raop_rtp_mirror_thread(void *arg)
+     const char h265[] = "h265";
+     bool unsupported_codec = false;
+     bool video_stream_suspended = false;
++    unsigned short shown_width = 0, shown_height = 0;
+     bool first_packet = true;
+     
+     while (1) {
+@@ -608,6 +609,13 @@ raop_rtp_mirror_thread(void *arg)
+                 float width = byteutils_get_float(packet, 56);
+                 float height = byteutils_get_float(packet, 60);
+ 
++                /* AirPlay Receiver: report each new video size (the client rotated) so the window can follow */
++                if (width >= 1 && height >= 1 && ((unsigned short) width != shown_width || (unsigned short) height != shown_height)) {
++                    shown_width = (unsigned short) width;
++                    shown_height = (unsigned short) height;
++                    logger_log(raop_rtp_mirror->logger, LOGGER_INFO, "raop_rtp_mirror video size %hux%hu", shown_width, shown_height);
++                }
++
+                 if (width != width_0 || height != height_0) {
+                 logger_log(raop_rtp_mirror->logger, LOGGER_DEBUG, "raop_rtp_mirror: Unexpected : data  %f,"
+                            " %f != width_source = %f, height_source = %f", width_0, height_0, width_source, height_source);
+diff --git a/renderers/video_renderer.c b/renderers/video_renderer.c
+index b6c1f1c..0e4cac6 100644
+--- a/renderers/video_renderer.c
++++ b/renderers/video_renderer.c
+@@ -58,6 +58,8 @@ static unsigned char X11_search_attempts = 0;
+ 
+ static GstClockTime gst_video_pipeline_base_time = GST_CLOCK_TIME_NONE;
+ static logger_t *logger = NULL;
++/* AirPlay Receiver: the R key in the video window turns the picture by quarters */
++static int quarter_turns = 0;
+ static bool first_packet = false;
+ static bool sync = false;
+ static bool hls_video = false;
+@@ -98,6 +100,7 @@ typedef enum {
+ #define NCODECS  3   /* renderers for h264,h265, and jpeg images */
+ 
+ struct video_renderer_s {
++    GstElement *turning_sink;   /* not referenced: owned by the pipeline */
+     GstElement *appsrc;
+     GstElement *pipeline;
+     GstElement *textsrc;
+@@ -124,6 +127,22 @@ static char h265[] = "h265";
+ static char hls[]  = "hls";
+ static char jpeg[] = "jpeg";
+ 
++/* AirPlay Receiver: keys pressed in the video window travel upstream from the sink as navigation events */
++static GstPadProbeReturn turn_on_key(GstPad *pad, GstPadProbeInfo *info, gpointer sink) {
++    GstEvent *event = GST_PAD_PROBE_INFO_EVENT(info);
++    const gchar *key = NULL;
++    if (GST_EVENT_TYPE(event) != GST_EVENT_NAVIGATION ||
++        gst_navigation_event_get_type(event) != GST_NAVIGATION_EVENT_KEY_PRESS ||
++        !gst_navigation_event_parse_key_event(event, &key) || g_ascii_strcasecmp(key, "r")) {
++        return GST_PAD_PROBE_OK;
++    }
++    quarter_turns = (quarter_turns + 1) % 4;
++    /* GstVideoOrientationMethod: identity, 90r, 180, 90l are 0, 1, 2, 3 */
++    g_object_set(G_OBJECT(sink), "rotate-method", quarter_turns, NULL);
++    logger_log(logger, LOGGER_INFO, "video turned %d", quarter_turns);
++    return GST_PAD_PROBE_OK;
++}
++
+ static void append_videoflip (GString *launch, const videoflip_t *flip, const videoflip_t *rot) {
+     /* videoflip image transform */
+     switch (*flip) {
+@@ -437,6 +456,20 @@ void video_renderer_init(logger_t *render_logger, const char *server_name, video
+                 g_clear_error (&error);
+             }
+             g_assert (renderer_type[i]->pipeline);
++            if (!jpeg_pipeline && !rtp) {
++                gchar *sink_name = g_strdup_printf("%s_%s", videosink, renderer_type[i]->codec);
++                GstElement *sink = gst_bin_get_by_name(GST_BIN(renderer_type[i]->pipeline), sink_name);
++                g_free(sink_name);
++                if (sink && g_object_class_find_property(G_OBJECT_GET_CLASS(sink), "rotate-method")) {
++                    GstPad *pad = gst_element_get_static_pad(sink, "sink");
++                    gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_EVENT_UPSTREAM, turn_on_key, sink, NULL);
++                    gst_object_unref(pad);
++                    renderer_type[i]->turning_sink = sink;
++                }
++                if (sink) {
++                    gst_object_unref(sink);
++                }
++            }
+             GstClock *clock = gst_system_clock_obtain();
+             g_object_set(clock, "clock-type", GST_CLOCK_TYPE_REALTIME, NULL);
+             gst_pipeline_use_clock(GST_PIPELINE_CAST(renderer_type[i]->pipeline), clock);
+@@ -1090,6 +1123,11 @@ int video_renderer_choose_codec_and_size (bool video_is_jpeg, bool video_is_h265
+             renderer_used = renderer_type[type_264];
+         }
+     }
++    /* AirPlay Receiver: a new session starts upright */
++    if (renderer_used && renderer_used->turning_sink && quarter_turns) {
++        quarter_turns = 0;
++        g_object_set(G_OBJECT(renderer_used->turning_sink), "rotate-method", 0, NULL);
++    }
+     if (renderer_used == NULL) {
+         return -1;
+     } else if (renderer_used == renderer) {

@@ -40,8 +40,13 @@ for file in "${files[@]}"; do cp "$file" "$out${file#"$src"}"; done
 # uxplay.exe n'appartient à aucun paquet : pacman sort alors en erreur.
 packages=$({ pacman -Qoq "${files[@]}" 2>/dev/null || true; } | sort -u)
 commit=$(git -C "$uxplay" rev-parse --short HEAD)
+# Les sources jointes doivent contenir le correctif appliqué par build-uxplay.ps1 (GPL).
+grep -q "raop_rtp_mirror video size" "$uxplay/lib/raop_rtp_mirror.c" && grep -q "video turned" "$uxplay/renderers/video_renderer.c" || { echo "UxPlay sans correctif : lancer build-uxplay.ps1"; exit 1; }
+tree=$(git -C "$uxplay" stash create)
 {
     echo "UxPlay (GPL-3.0), commit $commit: https://github.com/FDH2/UxPlay"
+    echo "Modified for AirPlay Receiver: it logs the video size (lib/raop_rtp_mirror.c)"
+    echo "and the R key turns the picture (renderers/video_renderer.c)."
     echo "Its source is attached to the release as uxplay-source.tar.gz."
     echo
     echo "Other components come unmodified from MSYS2 (UCRT64). Source packages:"
@@ -57,6 +62,6 @@ commit=$(git -C "$uxplay" rev-parse --short HEAD)
     done
 } > "$out/licenses/SOURCES.txt"
 cp "$uxplay"/LICENSE "$out/licenses/UxPlay-GPL-3.0.txt"
-git -C "$uxplay" archive --format=tar.gz --prefix="UxPlay-$commit/" -o "$root/dist/uxplay-source.tar.gz" HEAD
+git -C "$uxplay" archive --format=tar.gz --prefix="UxPlay-$commit/" -o "$root/dist/uxplay-source.tar.gz" "${tree:-HEAD}"
 
 echo "${#files[@]} fichiers, $(du -sh "$out" | cut -f1)"
